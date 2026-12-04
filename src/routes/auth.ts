@@ -55,7 +55,7 @@ router.post('/login', async (req, res) => {
     }
 
     // Crear el token JWT
-    const token = jwt.sign({ id: user.id, email: user.email }, 'secret_key', { expiresIn: '24h' });
+    const token = jwt.sign({ id: user.id, email: user.email }, 'secret_key', { expiresIn: '365d' });
 
     res.json({ token });
   } catch (error) {
