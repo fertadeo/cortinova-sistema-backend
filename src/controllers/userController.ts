@@ -34,14 +34,14 @@ export const registerUser = async (req: Request, res: Response) => {
     const token = jwt.sign(
       { id: newUser.id, email: newUser.email },
       process.env.JWT_SECRET as string,
-      { expiresIn: '24h' }  // El token expira en 24 horas
+      { expiresIn: '365d' }  // El token dura 365 días
     );
 
     // Establecer la cookie con el token
     res.setHeader('Set-Cookie', cookie.serialize('token', token, {
       httpOnly: true,       // Solo accesible desde el servidor
       secure: process.env.NODE_ENV !== 'development',  // Solo en HTTPS en producción
-      maxAge: 24 * 60 * 60, // Duración de 24 horas (86400 segundos)
+      maxAge: 365 * 24 * 60 * 60, // 365 días, en segundos
       path: '/',            // Disponible en toda la aplicación
     }));
 
@@ -78,14 +78,14 @@ export const loginUser = async (req: Request, res: Response) => {
     const token = jwt.sign(
       { id: user.id, email: user.email },
       process.env.JWT_SECRET as string,
-      { expiresIn: '24h' }  // El token expira en 24 horas
+      { expiresIn: '365d' }  // El token dura 365 días
     );
 
     // Establecer la cookie con el token
     res.setHeader('Set-Cookie', cookie.serialize('token', token, {
       httpOnly: true,       // Solo accesible desde el servidor
       secure: process.env.NODE_ENV !== 'development',  // Solo en HTTPS en producción
-      maxAge: 24 * 60 * 60, // Duración de 24 horas (86400 segundos)
+      maxAge: 365 * 24 * 60 * 60, // 365 días, en segundos
       path: '/',            // Disponible en toda la aplicación
     }));
 
