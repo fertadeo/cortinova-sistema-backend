@@ -172,4 +172,58 @@ export const getPedidosConfirmadosPorMes = async (req: Request, res: Response) =
     } finally {
         await queryRunner.release();
     }
-} 
+}
+// Los importes de la solicitud se expresan en centavos. El historial usa pesos.
+export const registrarPago = async (req: Request, res: Response) => {
+    const id = Number(req.params.id);
+    const { importe, saldoEsperado, sinPagosPrevios } = req.body ?? {};
+    if (!Number.isSafeInteger(id) || id <= 0 || !Number.isSafeInteger(importe) || importe <= 0 ||
+        !Number.isSafeInteger(saldoEsperado)) {
+        return res.status(400).json({ message: 'Revisá el importe y el pedido.' });
+    }
+
+    try {
+        const resultado = await AppDataSource.transaction(async manager => {
+            const pedido = await manager.findOne(Pedido, {
+                where: { id }, lock: { mode: 'pessimistic_write' }
+            });
+            if (!pedido) return { status: 404, message: 'Pedido no encontrado.' };
+            if (pedido.estado === PedidoEstado.CANCELADO) {
+                return { status: 409, message: 'El pedido está cancelado.' };
+            }
+
+            const datos = pedido.pedido_json;
+            if (!datos || (datos.pagos == null && (sinPagosPrevios !== true ||
+                datos.pagado != null || datos.saldo != null))) {
+                return { status: 409, message: 'Verificá los pagos anteriores del pedido.' };
+            }
+            const pagos = datos.pagos ?? [];
+            const total = Math.round(Number(pedido.total) * 100);
+            if (!Number.isSafeInteger(total) || !Array.isArray(pagos) ||
+                pagos.some(p => !Number.isFinite(p?.importe) || p.importe <= 0)) {
+                return { status: 409, message: 'Revisá el historial de pagos.' };
+            }
+            const previo = pagos.reduce((s, p) => s + Math.round(p.importe * 100), 0);
+            if (total - previo !== saldoEsperado) {
+                return { status: 409, message: 'El saldo cambió. Revisá el historial antes de continuar.',
+                    pedido_json: datos };
+            }
+            if (importe > total - previo) {
+                return { status: 400, message: 'El pago supera el saldo pendiente.' };
+            }
+            const pagado = previo + importe;
+            const actualizado = {
+                ...datos,
+                pagos: [...pagos, { importe: importe / 100, fecha: new Date().toISOString(), tipo: 'Pago' }],
+                pagado: pagado / 100,
+                saldo: (total - pagado) / 100
+            };
+            await manager.update(Pedido, id, { pedido_json: actualizado });
+            return { status: 201, pedido_json: actualizado };
+        });
+        return res.status(resultado.status).json(resultado);
+    } catch (error) {
+        console.error('Error al registrar el pago', error);
+        return res.status(500).json({ message: 'No se pudo verificar el pago. Revisá el historial.' });
+    }
+};

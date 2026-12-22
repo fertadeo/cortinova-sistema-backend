@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { cambiarEstadoPedido, getPedidos, actualizarEstadoYFechaEntrega, getPedidosConfirmadosPorMes } from '../controllers/pedidoController';
+import { registrarPago, cambiarEstadoPedido, getPedidos, actualizarEstadoYFechaEntrega, getPedidosConfirmadosPorMes } from '../controllers/pedidoController';
 
 const router = Router();
 
@@ -7,6 +7,7 @@ const router = Router();
 router.get('/pedidos-confirmados-por-mes', getPedidosConfirmadosPorMes);
 
 // RUTAS CON PARÁMETROS DINÁMICOS - DEBEN IR DESPUÉS
+router.post('/:id/pagos', registrarPago);
 router.patch('/:id/estado', cambiarEstadoPedido);
 router.get('/', getPedidos);
 router.put('/:presupuestoId/estado-entrega', actualizarEstadoYFechaEntrega);

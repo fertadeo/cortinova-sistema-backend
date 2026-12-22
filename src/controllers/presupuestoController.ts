@@ -1,3 +1,4 @@
+import { revisarPedido, RevisionInvalida } from '../services/revisionPedido';
 // controllers/presupuestoController.ts
 import { Request, Response } from 'express';
 import { AppDataSource } from '../config/database';  // Tu configuración de base de datos
@@ -151,7 +152,7 @@ export const presupuestoController = {
           // Parsear el presupuesto_json de forma segura
           let presupuestoJson = null;
           try {
-            const presupuestoJsonRaw = row.presupuesto_json ? JSON.parse(row.presupuesto_json) : null;
+            const presupuestoJsonRaw = row.presupuesto_json ? safeJsonParse(row.presupuesto_json) : null;
             presupuestoJson = presupuestoJsonRaw ? normalizePresupuestoSnapshot(presupuestoJsonRaw) : null;
           } catch (parseError) {
             console.error(`Error parsing presupuesto_json for presupuesto ${presupuestoId}:`, parseError);
@@ -388,7 +389,7 @@ export const presupuestoController = {
           // Parsear el presupuesto_json de forma segura
           let presupuestoJson = null;
           try {
-            const presupuestoJsonRaw = row.presupuesto_json ? JSON.parse(row.presupuesto_json) : null;
+            const presupuestoJsonRaw = row.presupuesto_json ? safeJsonParse(row.presupuesto_json) : null;
             presupuestoJson = presupuestoJsonRaw ? normalizePresupuestoSnapshot(presupuestoJsonRaw) : null;
           } catch (parseError) {
             console.error(`Error parsing presupuesto_json for presupuesto ${presupuestoId}:`, parseError);
@@ -486,39 +487,29 @@ export const presupuestoController = {
 
   convertirAPresupuesto: async (req: Request, res: Response) => {
     try {
-      const { id } = req.params;
-      
-      // 1. Obtener el presupuesto
-      const presupuesto = await AppDataSource.getRepository(PresupuestoEntity).findOne({
-        where: { id: parseInt(id) }
+      const id = Number(req.params.id);
+      if (!Number.isSafeInteger(id) || id <= 0) return res.status(400).json({ message: 'ID inválido' });
+      const resultado = await AppDataSource.transaction(async manager => {
+        const presupuesto = await manager.findOne(PresupuestoEntity, {
+          where: { id }, lock: { mode: 'pessimistic_write' }
+        });
+        if (!presupuesto) return { status: 404, message: 'Presupuesto no encontrado' };
+        if (presupuesto.estado === 'CONVERTIDO_A_PEDIDO' ||
+            await manager.findOneBy(Pedido, { presupuesto_id: id })) {
+          return { status: 409, message: 'Este presupuesto ya tiene un pedido.' };
+        }
+        const revision = revisarPedido(normalizePresupuestoSnapshot(safeJsonParse(presupuesto.presupuesto_json) || {}), req.body, presupuesto.total);
+        const pedido = await manager.save(Pedido, {
+          clienteid: presupuesto.cliente_id, fecha_pedido: new Date(),
+          total: revision.total, presupuesto_id: id, estado: PedidoEstado.CONFIRMADO,
+          pedido_json: { ...revision, numeroPresupuesto: presupuesto.numero_presupuesto, estado: PedidoEstado.CONFIRMADO }
+        });
+        await manager.update(PresupuestoEntity, id, { estado: 'CONVERTIDO_A_PEDIDO' });
+        return { status: 201, message: 'Pedido confirmado', pedido };
       });
-
-      if (!presupuesto) {
-        return res.status(404).json({ message: 'Presupuesto no encontrado' });
-      }
-
-      // 2. Actualizar estado del presupuesto
-        await AppDataSource.getRepository(PresupuestoEntity).update(id, {
-        estado: 'CONVERTIDO_A_PEDIDO'
-      });
-
-      // 3. Crear nuevo pedido
-      const pedidoRepository = AppDataSource.getRepository(Pedido);
-      const nuevoPedido = await pedidoRepository.save({
-        clienteid: presupuesto.cliente_id,
-        fecha_pedido: new Date(),
-        total: presupuesto.total,
-        presupuesto_id: presupuesto.id,
-        pedido_json: presupuesto.presupuesto_json,
-        estado: req.body.estado || PedidoEstado.EMITIDO
-      });
-
-      return res.status(201).json({
-        message: 'Presupuesto convertido a pedido exitosamente',
-        pedido: nuevoPedido
-      });
-
+      return res.status(resultado.status).json(resultado);
     } catch (error) {
+      if (error instanceof RevisionInvalida) return res.status(400).json({ message: error.message });
       console.error('Error al convertir presupuesto a pedido:', error);
       return res.status(500).json({ 
         message: 'Error al convertir presupuesto a pedido',
