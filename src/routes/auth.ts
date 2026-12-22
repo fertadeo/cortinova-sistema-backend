@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+import { abrirSesion } from '../services/cuentas';
 
 // routes/auth.ts
 import { Router } from 'express';
@@ -55,8 +57,9 @@ router.post('/login', async (req, res) => {
     }
 
     // Crear el token JWT
-    const token = jwt.sign({ id: user.id, email: user.email }, 'secret_key', { expiresIn: '24h' });
+    const token = jwt.sign({ id: user.id, email: user.email, jti: randomUUID() }, 'secret_key', { expiresIn: '24h' });
 
+    await abrirSesion(token, Number(user.id));
     res.json({ token });
   } catch (error) {
     console.error(error);

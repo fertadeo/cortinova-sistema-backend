@@ -1,3 +1,4 @@
+import { historial, insertarPago, sincronizar, medios } from '../services/cuentas';
 import { Request, Response } from 'express';
 import { AppDataSource } from '../config/database';
 import { Pedido } from '../entities/Pedido';
@@ -197,13 +198,15 @@ export const registrarPago = async (req: Request, res: Response) => {
                 datos.pagado != null || datos.saldo != null))) {
                 return { status: 409, message: 'Verificá los pagos anteriores del pedido.' };
             }
-            const pagos = datos.pagos ?? [];
+            if (!medios.includes(req.body.metodo)) {
+                return { status: 400, message: 'Seleccioná el medio de pago.' };
+            }
+            const pagos = await historial(manager,id);
             const total = Math.round(Number(pedido.total) * 100);
-            if (!Number.isSafeInteger(total) || !Array.isArray(pagos) ||
-                pagos.some(p => !Number.isFinite(p?.importe) || p.importe <= 0)) {
+            if (!Number.isSafeInteger(total) || pagos.length !== (datos.pagos?.length ?? 0)) {
                 return { status: 409, message: 'Revisá el historial de pagos.' };
             }
-            const previo = pagos.reduce((s, p) => s + Math.round(p.importe * 100), 0);
+            const previo = pagos.reduce((s:number, p:any) => s + (p.anulacion ? 0 : Number(p.centavos)), 0);
             if (total - previo !== saldoEsperado) {
                 return { status: 409, message: 'El saldo cambió. Revisá el historial antes de continuar.',
                     pedido_json: datos };
@@ -211,14 +214,10 @@ export const registrarPago = async (req: Request, res: Response) => {
             if (importe > total - previo) {
                 return { status: 400, message: 'El pago supera el saldo pendiente.' };
             }
-            const pagado = previo + importe;
-            const actualizado = {
-                ...datos,
-                pagos: [...pagos, { importe: importe / 100, fecha: new Date().toISOString(), tipo: 'Pago' }],
-                pagado: pagado / 100,
-                saldo: (total - pagado) / 100
-            };
-            await manager.update(Pedido, id, { pedido_json: actualizado });
+            await insertarPago(manager,id,pagos.length,{
+                importe:importe/100, fecha:new Date().toISOString(), tipo:'Pago', metodo:req.body.metodo
+            },res.locals.operador);
+            const actualizado = await sincronizar(manager,pedido);
             return { status: 201, pedido_json: actualizado };
         });
         return res.status(resultado.status).json(resultado);

@@ -63,12 +63,6 @@ export const AppDataSource = new DataSource({
 });
 
 
-console.log({
-  DB_HOST: process.env.DB_HOST_DEV,
-  DB_USER: process.env.DB_USER_DEV,
-  DB_PASSWORD: process.env.DB_PASSWORD_DEV,
-  DB_NAME: process.env.DB_NAME_DEV,
-});
 
 export const initializeDatabase = async () => {
   try {

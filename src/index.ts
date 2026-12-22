@@ -1,3 +1,4 @@
+import { prepararCuentas } from './services/cuentas';
 import 'reflect-metadata';
 import express from 'express';
 import colors from 'colors';
@@ -98,12 +99,13 @@ app.post('/users', async (req, res) => {
 
 // Inicialización de la base de datos y arranque del servidor
 AppDataSource.initialize()
+    .then(prepararCuentas)
     .then(() => {
         app.listen(port, () => {
             console.log(colors.blue(`Servidor escuchando en http://localhost:${port}`));
         });
     })
-    .catch(error => console.log(error));
+    .catch(error => { console.error("No se pudo iniciar la API", error.code || error.name); process.exit(1); });
 
 let shuttingDown = false;
 

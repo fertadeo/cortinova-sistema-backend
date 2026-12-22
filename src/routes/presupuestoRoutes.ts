@@ -1,3 +1,4 @@
+import { verificarCaja } from '../services/cuentas';
 // routes/presupuestoRoutes.ts
 import express from 'express';
 import { presupuestoController } from '../controllers/presupuestoController';
@@ -19,7 +20,7 @@ router.get('/:id', presupuestoController.getPresupuestoById);
 router.post('/', presupuestoController.createPresupuesto);
 router.put('/:id', presupuestoController.updatePresupuesto);
 router.put('/:id/descuento', presupuestoController.updatePresupuestoConDescuento);
-router.post('/:id/convertir-a-pedido', presupuestoController.convertirAPresupuesto);
+router.post('/:id/convertir-a-pedido', verificarCaja, presupuestoController.convertirAPresupuesto);
 router.post('/crear-con-medidas', presupuestoController.crearPresupuestoConMedidas);
 router.delete('/:id', presupuestoController.deletePresupuesto);
 

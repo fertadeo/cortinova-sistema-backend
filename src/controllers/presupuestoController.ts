@@ -1,3 +1,4 @@
+import { insertarPago, sincronizar } from '../services/cuentas';
 import { revisarPedido, RevisionInvalida } from '../services/revisionPedido';
 // controllers/presupuestoController.ts
 import { Request, Response } from 'express';
@@ -521,6 +522,10 @@ export const presupuestoController = {
           total: revision.total, presupuesto_id: id, estado: PedidoEstado.CONFIRMADO,
           pedido_json: { ...revision, numeroPresupuesto: presupuesto.numero_presupuesto, estado: PedidoEstado.CONFIRMADO }
         });
+        for (const [i, pago] of revision.pagos.entries()) {
+          await insertarPago(manager, pedido.id, i, {...pago, metodo:req.body.metodos?.[i]}, res.locals.operador);
+        }
+        pedido.pedido_json = await sincronizar(manager,pedido);
         await manager.update(PresupuestoEntity, id, { estado: 'CONVERTIDO_A_PEDIDO' });
         return { status: 201, message: 'Pedido confirmado', pedido };
       });
