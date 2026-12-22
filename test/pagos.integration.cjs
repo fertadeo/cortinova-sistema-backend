@@ -67,4 +67,33 @@ test('conversión, cobros simultáneos, saldo y pedidos anteriores', { skip: !so
   assert.equal((await post('/pedidos/2/pagos', { ...previo, sinPagosPrevios: true })).status,201);
   await db.query("UPDATE pedido SET estado='Cancelado' WHERE id=2");
   assert.equal((await post('/pedidos/2/pagos', { importe: 500, saldoEsperado: 500 })).status,409);
+
+  await t.test('paginación por presupuesto con artículos completos y estado de pedido', async () => {
+    await db.query('CREATE TABLE clientes (id INT PRIMARY KEY, nombre TEXT, telefono TEXT, email TEXT)');
+    await db.query('INSERT INTO clientes (id) VALUES (1)');
+    await db.query(`CREATE TABLE presupuesto_items (id INT PRIMARY KEY, presupuesto_id INT,
+      nombre TEXT, descripcion TEXT, cantidad INT, precio_unitario DECIMAL(10,2),
+      subtotal DECIMAL(10,2), detalles JSON)`);
+    for (let i = 1; i <= 7; i++) {
+      await db.query('INSERT INTO presupuesto_items (id,presupuesto_id) VALUES (?,1)', [i]);
+      await db.query('INSERT INTO presupuestos (id,cliente_id,presupuesto_json) VALUES (?,1,?)',
+        [i + 1, JSON.stringify({ productos: originales })]);
+    }
+    async function listar(query) {
+      const response = await fetch('http://127.0.0.1:' + server.address().port + '/presupuestos' + query);
+      assert.equal(response.status, 200);
+      return response.json();
+    }
+    const primera = await listar('?pageSize=5&offset=0');
+    assert.equal(primera.totalCount, 8);
+    assert.deepEqual(primera.data.map(p => p.id), [1,2,3,4,5]);
+    assert.equal(primera.data[0].estado, 'Confirmado');
+    assert.equal(primera.data[0].items.length, 7);
+    assert.equal(primera.data[1].items.length, 0);
+    const segunda = await listar('?pageSize=5&offset=5');
+    assert.deepEqual(segunda.data.map(p => p.id), [6,7,8]);
+    assert.deepEqual((await listar('?limit=1')).data[0].items, primera.data[0].items);
+    assert.equal((await listar('')).data.length, 8);
+    assert.deepEqual((await listar('?pageSize=5&offset=10')).data, []);
+  });
 });

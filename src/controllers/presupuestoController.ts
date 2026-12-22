@@ -342,15 +342,32 @@ export const presupuestoController = {
   // Agregar esta nueva función
   getAllPresupuestos: async (req: Request, res: Response) => {
     try {
-      // Obtener parámetros de paginación opcionales
-      const limit = req.query.limit ? parseInt(req.query.limit as string) : undefined;
-      const offset = req.query.offset ? parseInt(req.query.offset as string) : 0;
+      const paginar = req.query.pageSize !== undefined || req.query.limit !== undefined;
+      const limit = Number(req.query.pageSize ?? req.query.limit);
+      const offset = Number(req.query.offset ?? 0);
+      if (paginar && (!Number.isSafeInteger(limit) || limit < 1 ||
+          !Number.isSafeInteger(offset) || offset < 0)) {
+        return res.status(400).json({ message: 'Paginación inválida' });
+      }
 
-      // OPTIMIZACIÓN: Usar una sola consulta con LEFT JOIN en lugar de N+1 queries
-      // Esto elimina el problema de queryRunner concurrente y reduce la carga en el pool
+      // Limitar presupuestos antes de unir los artículos evita partir un pedido entre páginas.
+      let totalCount: number | undefined;
+      let origen = 'presupuestos';
+      if (paginar) {
+        const [count] = await AppDataSource.query(
+          'SELECT COUNT(*) AS total FROM presupuestos p JOIN clientes c ON c.id = p.cliente_id'
+        );
+        totalCount = Number(count.total);
+        origen = `(SELECT p.*, EXISTS (
+                    SELECT 1 FROM pedido pe WHERE pe.presupuesto_id = p.id
+                  ) AS confirmado
+                  FROM presupuestos p JOIN clientes c ON c.id = p.cliente_id
+                  ORDER BY p.fecha DESC, p.id LIMIT ? OFFSET ?)`;
+      }
       const query = `
         SELECT 
           p.id as presupuesto_id,
+          ${paginar ? 'p.confirmado,' : ''}
           p.numero_presupuesto,
           p.fecha,
           p.subtotal,
@@ -368,16 +385,15 @@ export const presupuestoController = {
           pi.precio_unitario as item_precio_unitario,
           pi.subtotal as item_subtotal,
           pi.detalles as item_detalles
-        FROM presupuestos p
+        FROM ${origen} p
         JOIN clientes c ON p.cliente_id = c.id
         LEFT JOIN presupuesto_items pi ON pi.presupuesto_id = p.id
         ORDER BY p.fecha DESC, p.id, pi.id
-        ${limit ? `LIMIT ${limit} OFFSET ${offset}` : ''}
       `;
 
       // Usar la conexión del pool directamente, no un queryRunner con transacción
       // (las transacciones son innecesarias para operaciones de solo lectura)
-      const rows = await AppDataSource.query(query);
+      const rows = await AppDataSource.query(query, paginar ? [limit, offset] : []);
 
       // Agrupar los resultados por presupuesto_id en memoria
       const presupuestosMap = new Map<number, any>();
@@ -398,6 +414,7 @@ export const presupuestoController = {
 
           presupuestosMap.set(presupuestoId, {
             id: presupuestoId,
+            ...(row.confirmado ? { estado: 'Confirmado' } : {}),
             numero_presupuesto: row.numero_presupuesto,
             fecha: row.fecha,
             subtotal: row.subtotal,
@@ -428,7 +445,7 @@ export const presupuestoController = {
 
       const presupuestosConItems = Array.from(presupuestosMap.values());
 
-      res.json({ success: true, data: presupuestosConItems });
+      res.json({ success: true, data: presupuestosConItems, totalCount });
 
     } catch (error) {
       console.error("Error al obtener los presupuestos:", error);
