@@ -25,8 +25,22 @@ const port = process.env.PORT || 8081;
 // Middleware de CORS debe ir PRIMERO
 app.use(corsMiddleware);
 
-// Middleware para parsing JSON
-app.use(express.json());
+// Los presupuestos reenvían snapshots con telas y detalles anidados.
+// El default de 100kb rechaza ediciones válidas (p. ej. 18 ítems) con 413.
+const jsonBodyLimit = process.env.JSON_BODY_LIMIT || '2mb';
+app.use(express.json({ limit: jsonBodyLimit }));
+app.use(express.urlencoded({ extended: true, limit: jsonBodyLimit }));
+
+app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
+  if (err?.type === 'entity.too.large' || err?.status === 413 || err?.statusCode === 413) {
+    return res.status(413).json({
+      success: false,
+      error: 'El payload es demasiado grande',
+      code: 'PAYLOAD_TOO_LARGE'
+    });
+  }
+  next(err);
+});
 
 // Middleware para logging detallado de requests (para debugging de precios)
 app.use((req, res, next) => {
